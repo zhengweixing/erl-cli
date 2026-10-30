@@ -4,9 +4,9 @@ description: Remote Erlang node diagnostics over WebSocket. Use erl_cli.py to ev
 ---
 
 > **Agent instructions**:
-> 1. All remote operations MUST use `scripts/erl_cli.py`.
-> 2. Before any operation, ask the user for: **host**, **port**, **token** (and `--path` if the deployment is not the default `/debug`). Optionally ask for a **source/docs path** to aid analysis; the user may answer "none".
-> 3. After connecting, run the `Node overview` checks first to confirm the current node and cluster topology.
+> 1. If the user provides SSH access to the server, prefer SSH plus the deployed release's `./bin/{APP} rpc` for Erlang eval/diagnostics and server-side file traces. Use `scripts/erl_cli.py` for WebSocket-specific operations or when the user requests that path.
+> 2. Before a WebSocket operation, ask the user for: **host**, **port**, **token** (and `--path` if the deployment is not the default `/debug`). These are not needed for direct `./bin/{APP} rpc` operations. Optionally ask for a **source/docs path** to aid analysis; the user may answer "none".
+> 3. After connecting over WebSocket, run the `Node overview` checks first to confirm the current node and cluster topology.
 
 **CLI tool**: `scripts/erl_cli.py`
 **Dependency**: `pip install websocket-client`
@@ -285,15 +285,28 @@ python3 scripts/erl_cli.py download /app/log/large.log --timeout 60 ...
 
 ## Server-side file trace (RPC-launched, no WebSocket client)
 
-When you reach the node directly (local shell, `./bin/<app> rpc`, or a container), you can start a trace that writes to a file on the node instead of streaming over WebSocket:
+When you SSH into the server (or otherwise reach the node directly), change to the release root containing `./bin/{APP}` and start a trace that writes to a file on the node instead of streaming over WebSocket:
+
+```bash
+# Start; stops when time or msgs is reached first
+./bin/{APP} rpc 'erl_cli:start_trace(["my_worker:handle/2->return;stack"], "/tmp/erl_cli_trace.log", [{time, 60000}, {msgs, 100}])'
+
+# Trigger the behaviour, then inspect the node-local trace file
+tail -100 /tmp/erl_cli_trace.log
+
+# Stop early and close the file
+./bin/{APP} rpc 'erl_cli:stop_trace()'
+```
+
+Replace `{APP}` with the release executable name (for example, `./bin/my_app`). The `rpc` command evaluates the Erlang expression on the running release; quote the whole expression so the shell passes it as one argument. This path requires direct access to the deployed release and does not need the WebSocket host, port, or token.
+
+Equivalent Erlang calls, when running from an Erlang shell or another RPC mechanism:
 
 ```erlang
 %% Start; stops when time or msgs is reached first
 erl_cli:start_trace(["my_worker:handle/2->return;stack"],
                     "/tmp/erl_cli_trace.log",
                     [{time, 60000}, {msgs, 100}]).
-
-%% ... trigger the behaviour, then read the file:  tail -100 /tmp/erl_cli_trace.log
 
 %% Stop early and close the file
 erl_cli:stop_trace().
