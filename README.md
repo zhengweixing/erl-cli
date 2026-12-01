@@ -129,25 +129,12 @@ python3 scripts/erl_cli.py subscribe alerts \
 | `--port` | `8080` | Server port |
 | `--path` | `/debug` | WebSocket path |
 | `--token` | `` | Auth token |
-| `--scheme` | `auto` | WebSocket scheme: `auto` → `wss` on port 443, `ws` otherwise; override with `ws`/`wss` |
 | `--timeout` | `10.0` | Response timeout in seconds (eval/load); `30.0` for download |
 | `--time` | `30000` | Trace duration in ms (trace only) |
 | `--msgs` | `100` | Max trace messages (trace only) |
 | `--async` | off | Trace only: detached worker collects to a file, returns on attach confirm |
 | `-o/--output` | _(auto temp / remote name)_ | Output file (async trace) or local save path (download) |
 | `--module` | _(filename)_ | Module name override (load only) |
-
-## TLS / reverse proxy
-
-When the debug channel sits behind an HTTPS reverse proxy on port 443, `--scheme auto` picks `wss://` automatically. Two failure modes are worth checking before blaming the token:
-
-- `error: Invalid redirect target 'https://...': scheme https is invalid` — the server redirected a plaintext `ws://` handshake to HTTPS. Use port 443 (auto `wss`) or pass `--scheme wss`.
-- `[SSL: CERTIFICATE_VERIFY_FAILED] ... Hostname mismatch` — the certificate served for the given host does not cover that hostname. Verify with
-  `echo | openssl s_client -servername HOST -connect HOST:443 | openssl x509 -noout -subject -ext subjectAltName`.
-  Use the hostname that matches the certificate and actually proxies `/debug`; do not disable certificate verification just to make it connect.
-- A WebSocket upgrade check that returns `426 Upgrade Required` for `/debug` means the endpoint is reachable; plain `200 text/html` usually means the request fell through to a static site / SPA fallback rather than the debug proxy.
-
-Example (ALinkIOT production): `prod.uzyiot.com:443` has a certificate for `music.uzyiot.com` only and does not proxy `/debug`; the working endpoint is `cloud.uzyiot.com:443` with the default path `/debug`.
 
 ## Hot-reload
 
