@@ -62,9 +62,13 @@ class _Client:
     """WebSocket client that multiplexes requests by id."""
 
     def __init__(self, host: str, port: int, path: str, token: str,
-                 connect_timeout: float = 8.0, default_timeout: float = 10.0):
-        # WebSocket URL with token auth via query parameter
-        self.url = f"ws://{host}:{port}{path}?token={token}"
+                 connect_timeout: float = 8.0, default_timeout: float = 10.0,
+                 scheme: str = "auto"):
+        # WebSocket URL with token auth via query parameter.
+        # "auto" uses wss on port 443 (TLS-terminating reverse proxy), ws otherwise.
+        if scheme == "auto":
+            scheme = "wss" if int(port) == 443 else "ws"
+        self.url = f"{scheme}://{host}:{port}{path}?token={token}"
         self.connect_timeout = connect_timeout
         self.default_timeout = default_timeout
         self._ws: Optional[websocket.WebSocketApp] = None
@@ -249,11 +253,13 @@ def add_conn_args(p):
     p.add_argument("--port",  type=int, default=8080, help="server port (default: 8080)")
     p.add_argument("--path",  default="/debug", help="WebSocket path (default: /debug)")
     p.add_argument("--token", default="", help="auth token")
+    p.add_argument("--scheme", choices=["auto", "ws", "wss"], default="auto",
+                   help="WebSocket scheme (default: auto -> wss on port 443, ws otherwise)")
 
 
 def cmd_eval(args):
     """Evaluate a single Erlang expression and print the result."""
-    with _Client(args.host, args.port, args.path, args.token) as c:
+    with _Client(args.host, args.port, args.path, args.token, scheme=args.scheme) as c:
         print(f"{{{args.code}}} => {c.eval(args.code, timeout=args.timeout)}")
 
 
@@ -276,7 +282,7 @@ def cmd_trace(args):
     if not args.async_mode:
         # ── Synchronous (default): block until done. The "% trace started"
         #    line and any error print straight to stdout, visible to caller. ──
-        with _Client(args.host, args.port, args.path, args.token) as c:
+        with _Client(args.host, args.port, args.path, args.token, scheme=args.scheme) as c:
             for line in c.trace(pattern, opts=opts, timeout=args.time / 1000 + 5):
                 print(f"{{{label}}} => {line}", end="", flush=True)
         return
@@ -294,7 +300,7 @@ def cmd_trace(args):
     worker_cmd = [
         sys.executable, os.path.abspath(__file__), "_trace_worker",
         "--host", args.host, "--port", str(args.port),
-        "--path", args.path, "--token", args.token,
+        "--path", args.path, "--token", args.token, "--scheme", args.scheme,
         "--time", str(args.time), "--msgs", str(args.msgs),
         "--out", out_path,
     ] + list(args.pattern)
@@ -388,7 +394,7 @@ def cmd_trace_worker(args):
     opts = [("time", args.time), ("msgs", args.msgs)]
     with open(args.out, "a", buffering=1) as f:  # line-buffered for live reads
         try:
-            with _Client(args.host, args.port, args.path, args.token) as c:
+            with _Client(args.host, args.port, args.path, args.token, scheme=args.scheme) as c:
                 for line in c.trace(pattern, opts=opts, timeout=args.time / 1000 + 5):
                     f.write(line)
                     f.flush()
@@ -414,7 +420,7 @@ def cmd_trace_result(args):
 def cmd_subscribe(args):
     """Subscribe to a topic and print pushed messages until Ctrl-C."""
     print(f"Subscribing to topic '{args.topic}' (Ctrl-C to stop)...")
-    with _Client(args.host, args.port, args.path, args.token) as c:
+    with _Client(args.host, args.port, args.path, args.token, scheme=args.scheme) as c:
         try:
             for item in c.subscribe(args.topic):
                 print(json.dumps(item), flush=True)
@@ -427,7 +433,7 @@ def cmd_load(args):
     import os
     beam_path = args.beam
     module = args.module or os.path.splitext(os.path.basename(beam_path))[0]
-    with _Client(args.host, args.port, args.path, args.token) as c:
+    with _Client(args.host, args.port, args.path, args.token, scheme=args.scheme) as c:
         print(f"{{code:load_binary({module}, ...)}} => {c.load(module, beam_path, timeout=args.timeout)}")
 
 
@@ -439,7 +445,8 @@ def cmd_download(args):
     if not local_path:
         local_path = os.path.basename(remote_path) or "downloaded_file"
     with _Client(args.host, args.port, args.path, args.token,
-                 connect_timeout=8.0, default_timeout=args.timeout) as c:
+                 connect_timeout=8.0, default_timeout=args.timeout,
+                 scheme=args.scheme) as c:
         path, size, content = c.download(remote_path, timeout=args.timeout)
         local_dir = os.path.dirname(local_path)
         if local_dir:
@@ -451,7 +458,7 @@ def cmd_download(args):
 
 def cmd_stop(args):
     """Stop the currently running redbug trace."""
-    with _Client(args.host, args.port, args.path, args.token) as c:
+    with _Client(args.host, args.port, args.path, args.token, scheme=args.scheme) as c:
         print(f"{{redbug:stop()}} => {c.eval('redbug:stop()', timeout=5)}")
 
 

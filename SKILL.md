@@ -64,6 +64,7 @@ python3 scripts/erl_cli.py subscribe <topic> ...
 ```
 
 > **Defaults**: `--time` defaults to `30000` ms, `--msgs` to `100`. redbug stops when **either** condition is met first (timeout or message cap). For rare/intermittent issues raise `--msgs` (e.g. 500) so it isn't truncated right after triggering.
+> **TLS**: `--scheme` defaults to `auto` — port 443 uses `wss://` (TLS-terminating reverse proxy), other ports use `ws://`; override with `--scheme ws|wss` if needed.
 > redbug is a **global singleton** — only one trace session at a time. Always `stop` before starting a new trace.
 
 ---
@@ -353,6 +354,9 @@ After root cause: report symptom + root cause + involved code, ask whether to fi
 |---|---|
 | `ModuleNotFoundError: websocket` | `pip install websocket-client` |
 | connect timeout / refused | wrong host/port, or debug channel not open; confirm `erl_cli` started and the port is reachable (`--path` defaults to `/debug`, pass explicitly if non-default) |
+| `Invalid redirect target 'https://...': scheme https is invalid` | plaintext `ws://` was redirected to HTTPS by a reverse proxy; use port 443 (`--scheme auto` → `wss`) or `--scheme wss` |
+| `CERTIFICATE_VERIFY_FAILED: Hostname mismatch` | check the served certificate's SAN with `openssl s_client -servername HOST -connect HOST:443`; switch to the hostname that matches the cert and actually proxies `/debug`. Do not disable TLS verification as a workaround |
+| `426 Upgrade Required` on `/debug` | expected for a reachable WebSocket endpoint; `200 text/html` means the request fell through to a static site / SPA, not the debug proxy |
 | `401 unauthorized` / no response | wrong token; set via `erl_cli.token` config or `erl_cli:start("token")` |
 | `% trace started: N procs, 0 funs` | wrong mfa/arity or function missing (see "Confirm the function exists first") |
 | async trace attach failed | CLI already checked attach synchronously: `exit 1` = connection/token/network, `exit 2` = function missing / `0 funs`. Follow stderr: `stop` first, fix, re-attach |
